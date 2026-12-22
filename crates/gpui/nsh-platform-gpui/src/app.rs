@@ -1214,7 +1214,7 @@ fn open(
         }
         view
     });
-    (opening, shown)
+    (gpui::Task::ready(opening), shown)
 }
 
 /// GPUI shows a window as it opens on Linux (X11, Wayland), whatever
@@ -1324,7 +1324,13 @@ fn main_window_options(
         // run at the display's rate wherever the keyboard is, as in the
         // other backends.
         inactive_frame_interval: None,
-        window_background: crate::window::background(
+        #[cfg(windows)]
+        windows_window_background: crate::window::platform_background(
+            transparent,
+            a.backdrop.unwrap_or(Backdrop::None),
+        ),
+        #[cfg(target_os = "linux")]
+        linux_window_background: crate::window::platform_background(
             transparent,
             a.backdrop.unwrap_or(Backdrop::None),
         ),
@@ -1403,12 +1409,6 @@ pub fn run_app(source: AppSource, options: AppOptions) -> std::process::ExitCode
                 Err(err) => {
                     // GPUI opens none where nobody could see it, off the
                     // screen neither: "headless" in its words.
-                    #[cfg(windows)]
-                    if cx.graphical_environment().is_none() {
-                        log::error!(
-                            "GPUI needs a desktop, which this session (a service's, an SSH login's) has not: sign in and run it there"
-                        );
-                    }
                     log::error!("cannot open a window: {err}");
                     ok.set(false);
                     cx.quit();

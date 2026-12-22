@@ -213,7 +213,7 @@ pub(super) fn draw_mask(
         origin,
     );
     let mut fill = cx.color(color);
-    fill.a *= alpha;
+    fill.alpha *= alpha;
     let sprite = bounds(origin.0 / s, origin.1 / s, tw as f32 / s, th as f32 / s);
     let (path, svg) = (mask.path.clone(), mask.svg.clone());
     let painted =
@@ -402,7 +402,7 @@ pub(super) fn draw_resampled(
     );
     let data = resampled.texture.image().clone();
     cx.paint(|window, _| {
-        if let Err(e) = window.paint_image(at, at, Corners::default(), data, 0, false) {
+        if let Err(e) = window.paint_image(at, at, Corners::default(), 0.0, data, 0, false) {
             log::warn!("image: cannot paint: {e}");
         }
     });

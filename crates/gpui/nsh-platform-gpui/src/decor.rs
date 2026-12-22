@@ -251,7 +251,7 @@ fn outer_shadow(
     if cx.axis_aligned() {
         let k = cx.transform_scale();
         let shadows = [BoxShadow {
-            color: cx.color(spec.color),
+            color: cx.color(spec.color).into(),
             offset: point(px(spec.dx * k), px(spec.dy * k)),
             blur_radius: px(spec.sigma.max(0.0) * k),
             spread_radius: px(spec.spread * k),
@@ -259,7 +259,8 @@ fn outer_shadow(
         }];
         let b = cx.rect(0.0, 0.0, w, h);
         let c = corners(radii, k);
-        cx.paint(|window, _| window.paint_drop_shadows(b, c, &shadows));
+        let smoothing = cx.smoothing;
+        cx.paint(|window, _| window.paint_drop_shadows(b, c, smoothing, &shadows));
         return;
     }
     let px_per = pixels(cx);
@@ -352,7 +353,7 @@ fn inset_shadow(
     if cx.axis_aligned() {
         let k = cx.transform_scale();
         let shadows = [BoxShadow {
-            color: cx.color(spec.color),
+            color: cx.color(spec.color).into(),
             offset: point(px(spec.dx * k), px(spec.dy * k)),
             blur_radius: px(spec.sigma.max(0.0) * k),
             spread_radius: px(spec.spread * k),
@@ -367,7 +368,8 @@ fn inset_shadow(
         // GPUI's corners are circular: the padding box's elliptical ones
         // (borders of different widths) are averaged.
         let c = corners(inner.map(|(x, y)| (x + y) / 2.0), k);
-        cx.paint(|window, _| window.paint_inset_shadows(b, c, &shadows));
+        let smoothing = cx.smoothing;
+        cx.paint(|window, _| window.paint_inset_shadows(b, c, smoothing, &shadows));
         return;
     }
     // The shadow is the padding box less a hole (the padding box moved and
@@ -490,7 +492,7 @@ pub(crate) fn draw_background(cx: &mut DrawCx<'_>, state: &ViewState) {
     let background = state.background();
     // Where the background does not cover the box, solid outer shadows are
     // cut out of it.
-    let cut = cx.color(background).a < 1.0;
+    let cut = cx.color(background).alpha < 1.0;
 
     if let Some(e) = effects {
         // CSS lists the top layer first.

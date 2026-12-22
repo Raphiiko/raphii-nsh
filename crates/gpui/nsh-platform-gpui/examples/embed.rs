@@ -100,14 +100,14 @@ fn main() {
                 len: self.text.len(),
                 font: window.text_style().font(),
                 color: gpui::white(),
+                letter_spacing: None,
                 background_color: None,
                 underline: None,
                 strikethrough: None,
             };
-            let line =
-                window
-                    .text_system()
-                    .shape_line(self.text.clone().into(), px(15.0), &[run], None);
+            let line = window
+                .text_system()
+                .shape_line(self.text.clone().into(), px(15.0), &[run]);
             let wanted = ((f32::from(line.width) + 32.0).ceil(), 40.0);
             if wanted != self.reported {
                 self.reported = wanted;
@@ -121,9 +121,9 @@ fn main() {
             if flash.is_some() {
                 window.request_animation_frame();
             }
-            let mut color = gpui::Hsla::from(rgb(self.color));
+            let mut color = gpui::rgb_to_hsla(rgb(self.color));
             if let Some(f) = flash {
-                color.l = (color.l + 0.3 * f).min(1.0);
+                color.lightness = (color.lightness + 0.3 * f).min(1.0);
             }
             let (cx, taps) = (self.cx.clone(), self.taps.clone());
             let tap = move || {
@@ -246,10 +246,7 @@ fn main() {
                 view
             })
         });
-        cx.spawn(async move |_| {
-            opening.await.expect("a window");
-        })
-        .detach();
+        opening.expect("a window");
         cx.on_window_closed(|cx, _| cx.quit()).detach();
     });
 }

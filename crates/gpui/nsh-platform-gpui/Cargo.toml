@@ -51,7 +51,9 @@ crypto = ["js", "nsh-engine/crypto"]
 shot = ["gpui/test-support", "gpui_platform/test-support"]
 # Compile GPUI's Metal shaders at run time (macOS), so building needs no Metal
 # Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
-runtime-shaders = ["gpui_platform/runtime_shaders"]
+runtime-shaders = []
+# Hosts without an app manifest of their own need this on Windows.
+windows-manifest = ["gpui_platform/windows-manifest"]
 # Web views (wry; on Linux GTK 3 and WebKitGTK 4.1, on an X11 window).
 webview = ["dep:wry", "dep:gtk", "dep:webkit2gtk"]
 # Videos (GStreamer 1.20+ with its base and good plug-ins; libav for most
@@ -144,3 +146,7 @@ nsh-bundler.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 accesskit_consumer.workspace = true
 tungstenite.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+gpui_windows.workspace = true
+gpui_platform = { workspace = true, features = ["windows-manifest"] }

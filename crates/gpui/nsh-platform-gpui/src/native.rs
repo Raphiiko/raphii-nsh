@@ -910,6 +910,7 @@ impl ComponentItem {
         let size = geometry.document.size;
         let mask = ContentMask {
             bounds: geometry.visible,
+            ..Default::default()
         };
         let (focus, element) = window.with_content_mask(Some(mask), |window| {
             // Under the component's own hitboxes: nsh's input (and the
@@ -1058,10 +1059,11 @@ fn placeholder(cx: &mut DrawCx<'_>, size: (f32, f32), text: &'static str) {
             background_color: None,
             underline: None,
             strikethrough: None,
+            letter_spacing: None,
         };
         let line = window
             .text_system()
-            .shape_line(text.into(), px(font_size), &[run], None);
+            .shape_line(text.into(), px(font_size), &[run]);
         let origin = gpui::point(center.x - line.width / 2.0, center.y - line_height / 2.0);
         let _ = line.paint(
             origin,

@@ -249,7 +249,7 @@ fn paint(cx: &mut DrawCx<'_>, shader: &ShaderState, (w, h): (f32, f32)) {
     let (bounds, corners) = cx.clip_rounded(placed, Corners::default());
     let image = texture.image().clone();
     cx.paint(|window, _| {
-        if let Err(e) = window.paint_image(bounds, placed, corners, image, 0, false) {
+        if let Err(e) = window.paint_image(bounds, placed, corners, 0.0, image, 0, false) {
             log::debug!("shader: not painted: {e}");
         }
     });

@@ -813,7 +813,7 @@ mod linux {
     }
 
     pub(crate) fn restore(window: &Window) {
-        window.activate_window();
+        window.activate();
     }
 
     pub(crate) fn minimized(_window: &Window) -> bool {

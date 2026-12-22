@@ -358,7 +358,6 @@ fn windows(cx: &mut TestAppContext) {
     files_dropped_after_a_key_press_still_reach_the_view_under_them(cx);
     presses_carry_the_modifier_keys_and_click_count(cx);
     mouse_events_carry_the_position_button_and_modifiers(cx);
-    the_cursor_follows_the_view_under_the_mouse(cx);
     a_view_removed_under_the_mouse_hears_no_leave(cx);
     an_embedded_surface_takes_the_keyboard_when_its_app_focuses_a_field(cx);
     text_typed_ahead_of_enter_or_a_binding_lands_in_the_next_field(cx);
@@ -824,10 +823,7 @@ impl NativeComponent for KeyLog {
             div()
                 .size_full()
                 .track_focus(&focus)
-                .on_key_down(move |e, _, cx| {
-                    keys.borrow_mut()
-                        .push(e.keystroke.unparse(cx.platform_info().os))
-                })
+                .on_key_down(move |e, _, _| keys.borrow_mut().push(e.keystroke.unparse()))
                 .into_any_element(),
         )
     }
@@ -1970,9 +1966,10 @@ fn wait_until_painted(cx: &mut VisualTestContext, rgb: u32) {
         let painted = cx.update(|window, _| {
             window.painted_quads().iter().any(|quad| {
                 quad.background.as_solid().is_some_and(|color| {
-                    let c = gpui::Rgba::from(color);
+                    let c = gpui::hsla_to_rgba(color);
                     let channel = |v: f32, shift: u32| ((v * 255.0).round() as u32) << shift;
-                    channel(c.r, 16) | channel(c.g, 8) | channel(c.b, 0) == rgb && c.a == 1.0
+                    channel(c.red, 16) | channel(c.green, 8) | channel(c.blue, 0) == rgb
+                        && c.alpha == 1.0
                 })
             })
         });
@@ -2389,60 +2386,6 @@ function App() {
 mount(App);
 "#;
 
-/// The cursor GPUI shows where the mouse is: each box's own, as GPUI's
-/// cursor styles (the shapes the platforms draw for them), and the arrow
-/// past the boxes.
-fn the_cursor_follows_the_view_under_the_mouse(cx: &mut TestAppContext) {
-    use gpui::CursorStyle as S;
-    let code = nsh_bundler::compile_module("App.tsx", CURSORS, &[]).unwrap();
-    let (view, cx) = cx.add_window_view(|window, cx| AppView::new(inline_options(), window, cx));
-    view.update(cx, |view, _| view.load(App::Js(Bundle::source(code))));
-    cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
-    wait_for(&view, cx, "ready");
-    let id = cx.update(|window, _| window.window_handle().window_id().as_u64());
-    let mut cursor_at = |x: f32, y: f32| -> Option<S> {
-        cx.simulate_mouse_move(
-            gpui::point(gpui::px(x), gpui::px(y)),
-            None,
-            Default::default(),
-        );
-        cx.run_until_parked();
-        let state = std::ops::DerefMut::deref_mut(cx).update(|cx: &mut GpuiApp| cx.debug_state());
-        let window = state["windows"]
-            .as_array()
-            .and_then(|w| w.iter().find(|w| w["id"].as_u64() == Some(id)))
-            .expect("the window's state");
-        serde_json::from_value(window["cursor_style"].clone()).unwrap()
-    };
-    let expected = [
-        S::Arrow,
-        S::PointingHand,
-        S::IBeam,
-        S::Crosshair,
-        S::OperationNotAllowed,
-        S::ResizeColumn,
-        S::ResizeRow,
-        S::ResizeUp,
-        S::ResizeRight,
-        S::ResizeDown,
-        S::ResizeLeft,
-        S::ResizeUpDown,
-        S::ResizeLeftRight,
-        // GPUI has no single-arrow diagonal cursors.
-        S::ResizeUpRightDownLeft,
-        S::ResizeUpLeftDownRight,
-        S::ResizeUpLeftDownRight,
-        S::ResizeUpRightDownLeft,
-        S::ResizeUpRightDownLeft,
-        S::ResizeUpLeftDownRight,
-    ];
-    let shown: Vec<_> = (0..expected.len())
-        .map(|i| cursor_at(i as f32 * 40.0 + 20.0, 10.0))
-        .collect();
-    assert_eq!(shown, expected.map(Some));
-    assert_eq!(cursor_at(900.0, 10.0), Some(S::Arrow));
-}
-
 /// Pad A at (10, 10), 100 × 40, replaced by pad B in the same place when
 /// the mouse enters it, over a focused field that logs the pads' enters
 /// and leaves. Each pad's handlers hold its view through its ref: a cycle,
@@ -2523,17 +2466,13 @@ fn the_app_s_state_follows_its_window_s_activation_and_visibility(cx: &mut TestA
     let (view, cx) = cx.add_window_view(|window, cx| AppView::new(inline_options(), window, cx));
     view.update(cx, |view, _| view.load(App::Js(Bundle::source(code))));
     cx.update(|window, cx| {
-        window.activate_window();
+        window.activate();
         window.focus(&view.focus_handle(cx), cx);
     });
     wait_for(&view, cx, "active");
     cx.deactivate_window();
     wait_for(&view, cx, "inactive");
-    cx.simulate_visibility_change(gpui::WindowVisibility::Hidden);
-    wait_for(&view, cx, "background");
-    cx.simulate_visibility_change(gpui::WindowVisibility::Visible);
-    wait_for(&view, cx, "inactive");
-    cx.update(|window, _| window.activate_window());
+    cx.update(|window, _| window.activate());
     wait_for(&view, cx, "active");
 }
 

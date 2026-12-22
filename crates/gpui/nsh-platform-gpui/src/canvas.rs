@@ -590,8 +590,15 @@ pub(crate) fn draw(cx: &mut DrawCx<'_>, state: &ViewState) {
                     );
                     let image = image.image().clone();
                     cx.paint(|window, _| {
-                        let painted =
-                            window.paint_image(rect, rect, Default::default(), image, 0, false);
+                        let painted = window.paint_image(
+                            rect,
+                            rect,
+                            Default::default(),
+                            0.0,
+                            image,
+                            0,
+                            false,
+                        );
                         if let Err(e) = painted {
                             log::debug!("canvas: not painted: {e}");
                         }
@@ -872,7 +879,7 @@ fn paint_text(cx: &mut DrawCx<'_>, runs: &[GlyphRun], origin: (f32, f32)) {
         };
         if !cx.culled() {
             let mut color = run.color;
-            color.a *= opacity;
+            color.alpha *= opacity;
             let size = px(run.size);
             cx.paint(|window, _| {
                 for g in &run.glyphs {
@@ -1946,8 +1953,9 @@ impl<'a> Replay<'a> {
             background_color: None,
             underline: None,
             strikethrough: None,
+            letter_spacing: None,
         };
-        let line = self.text.layout_line(text, px(size), &[run], None);
+        let line = self.text.layout_line(text, px(size), &[run]);
         let width = f32::from(line.width) as f64;
         let dx = match self.state.align {
             CanvasTextAlign::Start | CanvasTextAlign::Left => 0.0,
@@ -1983,9 +1991,9 @@ impl<'a> Replay<'a> {
         // GPUI glyphs above the pixmap.
         let mut outlines = sk::PathBuilder::new();
         let mut glyphs = Vec::new();
-        for run in &line.runs {
+        for run in &line.paint_fragments {
             let file = font_file(system, run.font_id);
-            for g in &run.glyphs {
+            for g in run.glyphs.iter() {
                 let gx = f32::from(g.position.x) as f64;
                 let outlined = match &file {
                     Some(file) if !g.is_emoji => {
@@ -2036,12 +2044,7 @@ impl<'a> Replay<'a> {
         if self.casts_shadow() {
             let (sx, sy) = self.shadow_offset();
             let (sr, sg, sb, sa) = self.state.shadow.0.to_f64();
-            let shadow = gpui::Rgba {
-                r: sr as f32,
-                g: sg as f32,
-                b: sb as f32,
-                a: (sa * alpha) as f32,
-            };
+            let shadow = gpui::Rgba::new(sr as f32, sg as f32, sb as f32, (sa * alpha) as f32);
             let moved = glyphs
                 .iter()
                 .map(|g| Glyph {
@@ -2053,20 +2056,15 @@ impl<'a> Replay<'a> {
             self.pending.push(GlyphRun {
                 glyphs: moved,
                 size: font_size,
-                color: shadow.into(),
+                color: gpui::rgb_to_hsla(shadow),
                 clip,
             });
         }
-        let color = gpui::Rgba {
-            r: r as f32,
-            g: g as f32,
-            b: b as f32,
-            a: alpha as f32,
-        };
+        let color = gpui::Rgba::new(r as f32, g as f32, b as f32, alpha as f32);
         self.pending.push(GlyphRun {
             glyphs,
             size: font_size,
-            color: color.into(),
+            color: gpui::rgb_to_hsla(color),
             clip,
         });
         self.pending_bounds = Some(match self.pending_bounds {
@@ -3419,7 +3417,7 @@ mod tests {
     /// `ops` rasterized on a `w` × `h` canvas at `scale` device pixels per
     /// point (no text system: text draws no glyphs).
     fn raster(ops: Vec<CanvasOp>, scale: f32, w: f32, h: f32) -> Recorded {
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         let key = Key {
             linear: [scale, 0.0, 0.0, scale],
@@ -3500,7 +3498,7 @@ mod tests {
     /// Compare a cached old frame, patched using the actual batch helper's
     /// accumulated damage, with a complete replay at the final values.
     fn assert_batch_pixels(batches: &[&[(u16, AnimationValue)]]) {
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         let images = FxHashMap::default();
         for scale in [1.0, 1.5, 2.0] {
@@ -3758,7 +3756,7 @@ mod tests {
         let mut image = sk::Pixmap::new(60, 30).unwrap();
         image.fill(sk::Color::from_rgba8(255, 0, 0, 255));
         let image = Arc::new(image);
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         for (uri, (w, h), raster) in [
             ("asset:/dot.png", (60, 30), 1.0),
@@ -3836,7 +3834,7 @@ mod tests {
             ops,
             ..Drawing::default()
         };
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         let key = Key {
             linear: [2.0, 0.0, 0.0, 2.0],
@@ -3907,7 +3905,7 @@ mod tests {
             ops,
             ..Drawing::default()
         };
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         let key = Key {
             linear: [2.0, 0.0, 0.0, 2.0],
@@ -4387,7 +4385,7 @@ mod tests {
 
     #[test]
     fn shapes_over_text_go_above_it() {
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let text = WindowTextSystem::new(system.clone());
         let images = FxHashMap::default();
         let base = Affine::scale(1.0, 1.0);

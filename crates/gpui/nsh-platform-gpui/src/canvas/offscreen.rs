@@ -46,11 +46,17 @@ pub(crate) fn render(
     format: ImageFormat,
 ) {
     let key = surface.key();
-    // Without the app's (a surface not drawn yet), text draws no glyphs.
-    let system =
-        surface.text_system.borrow().clone().unwrap_or_else(|| {
-            Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())))
-        });
+    let Some(system) = surface.text_system.borrow().clone() else {
+        surface.event(
+            ROOT_ID,
+            EventKind::CanvasImage,
+            EventPayload::CanvasImage {
+                id,
+                result: Err("the surface has not been drawn yet".to_string().into()),
+            },
+        );
+        return;
+    };
     let mut uris: Vec<Arc<str>> = drawing.images().map(|i| i.uri.clone()).collect();
     uris.sort_unstable();
     uris.dedup();
@@ -225,7 +231,7 @@ mod tests {
                 ..Drawing::default()
             }),
             images: Images::default(),
-            system: Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new()))),
+            system: Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem))),
             width,
             height,
             scale,
@@ -414,7 +420,7 @@ mod tests {
         ];
         let one = job(ops.clone(), (120, 100), 2.0).paint().unwrap();
 
-        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::NoopTextSystem::new())));
+        let system = Arc::new(gpui::TextSystem::new(Arc::new(gpui::TestTextSystem)));
         let shaping = WindowTextSystem::new(system.clone());
         let images = Images::default();
         let key = Key {

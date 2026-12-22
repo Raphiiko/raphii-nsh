@@ -794,10 +794,9 @@ mod player {
                 background_color: None,
                 underline: None,
                 strikethrough: None,
+                letter_spacing: None,
             };
-            let line = window
-                .text_system()
-                .shape_line(text, px(font_size), &[run], None);
+            let line = window.text_system().shape_line(text, px(font_size), &[run]);
             let origin = gpui::point(anchor.x - line.width, anchor.y - line_height / 2.0);
             let _ = line.paint(
                 origin,
@@ -839,7 +838,7 @@ mod player {
                         cx.clip_rounded(boxed.intersect(&picture), gpui::Corners::default());
                     let image = texture.image().clone();
                     cx.paint(|window, _| {
-                        let _ = window.paint_image(bounds, picture, corners, image, 0, false);
+                        let _ = window.paint_image(bounds, picture, corners, 0.0, image, 0, false);
                     });
                 }
                 let mut slot = self.frame.borrow_mut();
@@ -854,7 +853,7 @@ mod player {
                         cx.clip_rounded(boxed.intersect(&picture), gpui::Corners::default());
                     let image = frame.image.clone();
                     cx.paint(|window, _| {
-                        let _ = window.paint_image(bounds, picture, corners, image, 0, false);
+                        let _ = window.paint_image(bounds, picture, corners, 0.0, image, 0, false);
                     });
                     *painted = true;
                 }

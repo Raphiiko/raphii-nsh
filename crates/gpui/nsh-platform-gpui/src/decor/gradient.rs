@@ -230,8 +230,8 @@ pub(crate) fn draw(cx: &mut DrawCx<'_>, g: &Gradient, w: f32, h: f32, radii: [f3
         return;
     }
     let color = |c: Color| {
-        let rgba = gpui::Rgba::from(cx.color(c));
-        [rgba.r, rgba.g, rgba.b, rgba.a]
+        let rgba = gpui::hsla_to_rgba(cx.color(c));
+        [rgba.red, rgba.green, rgba.blue, rgba.alpha]
     };
     let ramp = Ramp::new(g, w, h, color);
     let geometry = Geometry::of(g.kind, w, h);
@@ -278,8 +278,9 @@ fn draw_image(
     }
     let k = cx.transform_scale();
     let (visible, radii) = cx.clip_rounded(b, corners(radii, k));
+    let smoothing = cx.smoothing;
     cx.paint(|window, _| {
-        if let Err(err) = window.paint_image(visible, b, radii, image, 0, false) {
+        if let Err(err) = window.paint_image(visible, b, radii, smoothing, image, 0, false) {
             log::debug!("decor: gradient not drawn: {err}");
         }
     });

@@ -567,7 +567,7 @@ pub(crate) fn is_active(window: &Window, cx: &App) -> bool {
 }
 
 /// On screen: neither hidden nor minimized.
-fn shows(window: &Window) -> bool {
+pub(crate) fn shows(window: &Window) -> bool {
     native::visible(window) && !native::minimized(window)
 }
 
@@ -580,7 +580,7 @@ pub(crate) fn focus_window(window: &mut Window, cx: &mut App) {
         return;
     }
     cx.activate(true);
-    window.activate_window();
+    window.activate();
 }
 
 /// Gives `window` the keyboard within the app, which stays as active as
@@ -589,7 +589,7 @@ fn activate_window(window: &mut Window, cx: &mut App) {
     if in_background(cx) {
         became_key(window.window_handle(), cx);
     } else {
-        window.activate_window();
+        window.activate();
     }
 }
 
@@ -1364,10 +1364,42 @@ pub(crate) fn background(
     match backdrop {
         Backdrop::None if transparent => B::Transparent,
         Backdrop::None => B::Opaque,
-        Backdrop::Window if cfg!(windows) => B::MicaBackdrop,
-        Backdrop::Sidebar if cfg!(windows) => B::MicaAltBackdrop,
+        #[cfg(windows)]
+        Backdrop::Window => B::MicaBackdrop,
+        #[cfg(windows)]
+        Backdrop::Sidebar => B::MicaAltBackdrop,
         Backdrop::Window | Backdrop::Sidebar | Backdrop::Popover | Backdrop::Hud => B::Blurred,
         #[allow(unreachable_patterns)]
+        _ => B::Opaque,
+    }
+}
+
+/// [`background`] as the option a window opens with.
+#[cfg(windows)]
+pub(crate) fn platform_background(
+    transparent: bool,
+    backdrop: Backdrop,
+) -> gpui::WindowsWindowBackground {
+    use gpui::{WindowBackgroundAppearance as A, WindowsWindowBackground as B};
+    match background(transparent, backdrop) {
+        A::Opaque => B::Opaque,
+        A::Transparent => B::Transparent,
+        A::Blurred => B::Blurred,
+        A::MicaBackdrop => B::MicaBackdrop,
+        A::MicaAltBackdrop => B::MicaAltBackdrop,
+    }
+}
+
+/// [`background`] as the option a window opens with.
+#[cfg(target_os = "linux")]
+pub(crate) fn platform_background(
+    transparent: bool,
+    backdrop: Backdrop,
+) -> gpui::LinuxWindowBackground {
+    use gpui::{LinuxWindowBackground as B, WindowBackgroundAppearance as A};
+    match background(transparent, backdrop) {
+        A::Transparent => B::Transparent,
+        A::Blurred => B::Blurred,
         _ => B::Opaque,
     }
 }
@@ -1623,7 +1655,13 @@ fn open_gpui(surface: &Rc<Surface>, w: &Rc<AppWindow>, open: &OpenWindow, cx: &m
         is_resizable: a.resizable.unwrap_or(true),
         is_minimizable: a.minimizable.unwrap_or(true),
         display_id: display,
-        window_background: background(
+        #[cfg(windows)]
+        windows_window_background: platform_background(
+            a.transparent.unwrap_or(false),
+            a.backdrop.unwrap_or(Backdrop::None),
+        ),
+        #[cfg(target_os = "linux")]
+        linux_window_background: platform_background(
             a.transparent.unwrap_or(false),
             a.backdrop.unwrap_or(Backdrop::None),
         ),
@@ -1651,7 +1689,7 @@ fn open_gpui(surface: &Rc<Surface>, w: &Rc<AppWindow>, open: &OpenWindow, cx: &m
     let s = Rc::downgrade(surface);
     let window = w.clone();
     cx.spawn(async move |cx| {
-        let handle: AnyWindowHandle = match opening.await {
+        let handle: AnyWindowHandle = match opening {
             Ok(handle) => handle.into(),
             Err(err) => return log::error!("window: cannot open a window: {err}"),
         };
@@ -1953,10 +1991,6 @@ pub(crate) fn displays(cx: &App) -> Vec<Display> {
                 to_bounds(screen::global(d.visible_bounds(), origin)),
                 Some(d.id()) == primary,
             );
-            display.refresh_rate = d
-                .refresh_interval()
-                .filter(|i| !i.is_zero())
-                .map(|i| 1.0 / i.as_secs_f32());
             display.cutouts = native::cutouts(d.id(), bounds);
             display
         })
@@ -2005,11 +2039,6 @@ impl WindowView {
         subscriptions.push(
             cx.observe_window_activation(gw, |view: &mut WindowView, gw, cx| {
                 view.activation_changed(gw, cx);
-            }),
-        );
-        subscriptions.push(
-            cx.observe_window_visibility(gw, |view: &mut WindowView, _, gw, cx| {
-                view.state_changed(gw, cx, true);
             }),
         );
         // The close button, Alt+F4, the taskbar: the policy answers.
@@ -2234,6 +2263,14 @@ struct WindowElement {
     window: Rc<AppWindow>,
     focus: FocusHandle,
     view: gpui::WeakEntity<WindowView>,
+}
+
+impl IntoElement for WindowElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
 }
 
 impl Element for WindowElement {

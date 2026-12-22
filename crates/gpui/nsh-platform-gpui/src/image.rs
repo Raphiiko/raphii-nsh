@@ -2084,7 +2084,7 @@ fn draw_one(
     let (shown, corners) = cx.clip_rounded(boxed.intersect(&placed), Corners::default());
     let data = texture.image().clone();
     cx.paint(|window, _| {
-        if let Err(e) = window.paint_image(shown, placed, corners, data, frame, false) {
+        if let Err(e) = window.paint_image(shown, placed, corners, 0.0, data, frame, false) {
             log::warn!("image: cannot paint: {e}");
         }
     });

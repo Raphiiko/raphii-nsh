@@ -1022,10 +1022,11 @@ fn text_width(window: &Window, text: &str) -> f32 {
         background_color: None,
         underline: None,
         strikethrough: None,
+        letter_spacing: None,
     };
     let line = window
         .text_system()
-        .layout_line(text, px(FONT_SIZE), &[run], None);
+        .layout_line(text, px(FONT_SIZE), &[run]);
     f32::from(line.width)
 }
 
@@ -1202,7 +1203,7 @@ fn icon(image: Arc<gpui::RenderImage>, pixels: (u32, u32)) -> impl IntoElement {
             );
             let shown = Bounds::new(at, gpui::size(px(shown.width.0), px(shown.height.0)));
             if let Err(e) =
-                window.paint_image(shown, shown, gpui::Corners::default(), image, 0, false)
+                window.paint_image(shown, shown, gpui::Corners::default(), 0.0, image, 0, false)
             {
                 log::warn!("menu icon: cannot paint: {e}");
             }
@@ -1224,10 +1225,10 @@ fn row_icon(
     };
     let channel = |c: f32| (c * 255.0).round() as u8;
     let texture = loaded.texture(Color::rgba(
-        channel(color.r),
-        channel(color.g),
-        channel(color.b),
-        channel(color.a),
+        channel(color.red),
+        channel(color.green),
+        channel(color.blue),
+        channel(color.alpha),
     ));
     Some(icon(texture.image().clone(), loaded.size()).into_any_element())
 }
@@ -1417,7 +1418,6 @@ pub(super) fn layer(
                 .position_mode(AnchoredPositionMode::Window)
                 .child(layer),
         )
-        .with_priority(1)
         .into_any_element(),
     )
 }

@@ -289,10 +289,10 @@ pub(crate) fn watch_environment(
             owns_window: false,
             forced: None,
             active: window.is_window_active(),
-            visible: window.is_visible(),
+            visible: crate::window::shows(window),
         });
     });
-    crate::text_input::window_visibility(surface, window.is_visible());
+    crate::text_input::window_visibility(surface, crate::window::shows(window));
     cx.observe_window_appearance(window, |view, window, cx| {
         let surface = view.surface().clone();
         appearance_changed(&surface, window);
@@ -308,14 +308,6 @@ pub(crate) fn watch_environment(
         if active {
             update(view.surface());
         }
-        crate::rt::flush(cx);
-    })
-    .detach();
-    cx.observe_window_visibility(window, |view, visibility, _, cx| {
-        let surface = view.surface().clone();
-        with_watched(surface.key(), |w| w.visible = visibility.is_visible());
-        crate::text_input::window_visibility(&surface, visibility.is_visible());
-        lifecycle_changed();
         crate::rt::flush(cx);
     })
     .detach();
@@ -2091,7 +2083,7 @@ impl Label {
     }
 
     /// Its lines in `color`, wrapped at `width` (when it wraps).
-    fn shape(&self, window: &Window, width: f32, color: Hsla) -> Vec<gpui::WrappedLine> {
+    fn shape(&self, window: &Window, width: f32, color: Hsla) -> Option<gpui::ShapedText> {
         let mut font = gpui::font(SharedString::from(crate::text::ui_family().to_string()));
         font.weight = FontWeight(self.weight);
         let run = TextRun {
@@ -2101,13 +2093,13 @@ impl Label {
             background_color: None,
             underline: None,
             strikethrough: None,
+            letter_spacing: None,
         };
         let wrap = (self.wrap && width.is_finite()).then(|| px(width.max(1.0)));
         window
             .text_system()
             .shape_text(self.text.clone(), px(self.size), &[run], wrap, None)
-            .map(|lines| lines.into_iter().collect())
-            .unwrap_or_default()
+            .ok()
     }
 
     /// Its size when at most `max_width` wide (unbounded with
@@ -2184,14 +2176,14 @@ fn draw_shadow(cx: &mut DrawCx<'_>, r: nsh_core::Bounds<Points>, radius: f32, dy
     let k = cx.transform_scale();
     let b = cx.rect(r.origin.x.0, r.origin.y.0, r.size.width.0, r.size.height.0);
     let shadow = gpui::BoxShadow {
-        color: cx.color(with_alpha(Color::BLACK, alpha)),
+        color: cx.color(with_alpha(Color::BLACK, alpha)).into(),
         offset: gpui::point(px(0.0), px(dy * k)),
         blur_radius: px(2.0 * dy.max(4.0) * k),
         spread_radius: px(0.0),
         inset: false,
     };
     let radii = corners([radius; 4], k);
-    cx.paint(|window, _| window.paint_drop_shadows(b, radii, &[shadow]));
+    cx.paint(|window, _| window.paint_drop_shadows(b, radii, 0.0, &[shadow]));
 }
 
 fn with_alpha(c: Color, alpha: f32) -> Color {

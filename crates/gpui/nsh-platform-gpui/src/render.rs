@@ -56,13 +56,7 @@ use crate::{
 /// A color as GPUI's.
 pub(crate) fn hsla(c: Color) -> Hsla {
     let (r, g, b, a) = c.to_f64();
-    gpui::Rgba {
-        r: r as f32,
-        g: g as f32,
-        b: b as f32,
-        a: a as f32,
-    }
-    .into()
+    gpui::rgb_to_hsla(gpui::Rgba::new(r as f32, g as f32, b as f32, a as f32))
 }
 
 /// A rectangle in window coordinates.
@@ -89,6 +83,14 @@ struct Saved {
     clip_polygon: Option<Rc<[shape::Pt]>>,
 }
 
+/// What is done to a view and its subtree drawn as one layer.
+enum Layer {
+    /// Blurred by a radius (points); the view's size.
+    Blur(f32, nsh_core::Size<Points>),
+    /// Faded to an opacity.
+    Fade(f32),
+}
+
 /// The state of one drawing pass.
 pub(crate) struct DrawCx<'a> {
     /// The window painted into (in its paint phase).
@@ -104,6 +106,8 @@ pub(crate) struct DrawCx<'a> {
     pub(crate) dark: bool,
     /// The opacity everything is drawn with.
     pub(crate) opacity: f32,
+    /// How far the corners of the view being drawn ease into its edges.
+    pub(crate) smoothing: f32,
     /// The clip in window coordinates.
     pub(crate) clip: Bounds<Pixels>,
     /// The color filters everything is drawn with (a 4x5 matrix on
@@ -139,6 +143,7 @@ impl<'a> DrawCx<'a> {
             scale,
             dark,
             opacity: 1.0,
+            smoothing: 0.0,
             clip,
             matrix: None,
             rounded: None,
@@ -242,13 +247,7 @@ impl<'a> DrawCx<'a> {
         if let Some(m) = &self.matrix {
             c = crate::decor::apply_color_matrix(m, c);
         }
-        gpui::Rgba {
-            r: c[0],
-            g: c[1],
-            b: c[2],
-            a: c[3] * self.opacity,
-        }
-        .into()
+        gpui::rgb_to_hsla(gpui::Rgba::new(c[0], c[1], c[2], c[3] * self.opacity))
     }
 
     /// True when the color filters leave no color (images can only be
@@ -413,9 +412,80 @@ impl<'a> DrawCx<'a> {
         self.opacity <= 0.0 || self.clip.size.width <= px(0.0) || self.clip.size.height <= px(0.0)
     }
 
+    /// Runs `f`, blurring or fading what it draws as one layer.
+    fn layered(&mut self, layer: Layer, f: impl FnOnce(&mut DrawCx<'_>)) {
+        let bounds = match layer {
+            Layer::Blur(_, size) => self.rect(0.0, 0.0, size.width.0, size.height.0),
+            Layer::Fade(_) => Bounds::default(),
+        };
+        let k = self.transform_scale();
+        let app = &mut *self.app;
+        let draw = |window: &mut Window| {
+            let mut layer = DrawCx {
+                window,
+                app,
+                transform: self.transform,
+                scale: self.scale,
+                dark: self.dark,
+                opacity: self.opacity,
+                smoothing: self.smoothing,
+                clip: self.clip,
+                matrix: self.matrix,
+                rounded: self.rounded.clone(),
+                clip_polygon: self.clip_polygon.clone(),
+                saved: Vec::new(),
+                drawn: Vec::new(),
+                measured: self.measured,
+            };
+            f(&mut layer);
+            (layer.drawn, layer.measured)
+        };
+        let (drawn, measured) = match layer {
+            Layer::Blur(radius, _) => self.window.with_filter_layer(
+                bounds,
+                Corners::default(),
+                0.0,
+                &[gpui::Filter::Blur(px(radius * k))],
+                draw,
+            ),
+            Layer::Fade(opacity) => self.window.with_element_opacity(Some(opacity), draw),
+        };
+        self.drawn.extend(drawn);
+        self.measured = measured;
+    }
+
+    /// Blurs what is already drawn behind the rounded rectangle.
+    fn blur_behind(
+        &mut self,
+        radius: f32,
+        size: nsh_core::Size<Points>,
+        radii: [f32; 4],
+        smoothing: f32,
+        opacity: f32,
+    ) {
+        if self.culled() || !self.axis_aligned() {
+            return;
+        }
+        let k = self.transform_scale();
+        let bounds = self.rect(0.0, 0.0, size.width.0, size.height.0);
+        let filter = [gpui::Filter::Blur(px(radius * k))];
+        self.paint(|window, _| {
+            window.paint_faded_backdrop_filter(
+                bounds,
+                corners(radii, k),
+                smoothing,
+                &filter,
+                opacity,
+            )
+        });
+    }
+
     /// Runs `f` with the window inside the current clip.
     pub(crate) fn paint<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
-        let mask = ContentMask { bounds: self.clip };
+        let mask = ContentMask {
+            bounds: self.clip,
+            ..Default::default()
+        };
         let app = &mut *self.app;
         self.window
             .with_content_mask(Some(mask), |window| f(window, app))
@@ -458,6 +528,7 @@ impl<'a> DrawCx<'a> {
             let (cut, cut_radii) = self.clip_rounded(b, corners(radii, k));
             if fits(cut, cut_radii) {
                 let quad = gpui::fill(cut, c).corner_radii(cut_radii);
+                let quad = quad.corner_smoothing(self.smoothing);
                 self.paint(|window, _| window.paint_quad(quad));
                 return;
             }
@@ -496,8 +567,9 @@ impl<'a> DrawCx<'a> {
         if self.culled() {
             return;
         }
-        let mut builder = gpui::PathBuilder::fill()
-            .with_style(gpui::PathStyle::Fill(gpui::FillOptions { fill_rule: rule }));
+        let mut builder = gpui::PathBuilder::fill().with_style(gpui::PathStyle::Fill(
+            gpui::FillOptions::default().with_fill_rule(rule),
+        ));
         let mut any = false;
         for contour in contours {
             if contour.len() < 3 {
@@ -534,6 +606,7 @@ impl<'a> DrawCx<'a> {
         if self.culled() {
             return;
         }
+        let quad = quad.corner_smoothing(self.smoothing);
         self.paint(|window, _| window.paint_quad(quad));
     }
 }
@@ -651,8 +724,31 @@ pub(crate) fn border_quad(
     style: gpui::BorderStyle,
 ) -> PaintQuad {
     let mut fill = color;
-    fill.a = 0.0;
+    fill.alpha = 0.0;
     gpui::quad(bounds, radii, fill, widths, color, style)
+}
+
+/// The corner smoothing of `borderCurve: "continuous"`, as iOS draws it.
+const CONTINUOUS: f32 = 0.6;
+
+fn smoothing(state: &crate::view::ViewState) -> f32 {
+    if state.style.continuous_corners {
+        CONTINUOUS
+    } else {
+        0.0
+    }
+}
+
+/// The blur `filters` add up to (Gaussians compose by their variances).
+pub(crate) fn blur_radius(filters: &[nsh_core::Filter]) -> Option<f32> {
+    let variance: f32 = filters
+        .iter()
+        .map(|f| match f {
+            nsh_core::Filter::Blur(r) => r.0 * r.0,
+            _ => 0.0,
+        })
+        .sum();
+    (variance > 0.0).then(|| variance.sqrt())
 }
 
 /// Draws `view` and its subtree; `parent` is the transform of the
@@ -671,27 +767,61 @@ pub(crate) fn draw_view(cx: &mut DrawCx<'_>, view: &NshView, parent: Mat4, local
     if crate::decor::backface_away(&state, &world) {
         return;
     }
+    // Outside the view's own layer, where what is behind it is not drawn.
+    let behind = state
+        .style
+        .effects
+        .as_deref()
+        .and_then(|e| blur_radius(&e.backdrop_filters))
+        .map(|radius| (radius, state.frame.size, state.radii(), smoothing(&state)));
+    drop(state);
+    if let Some((radius, size, radii, smoothing)) = behind {
+        cx.set_transform(world);
+        cx.blur_behind(radius, size, radii, smoothing, opacity);
+    }
+    if opacity < 1.0 {
+        cx.layered(Layer::Fade(opacity), |cx| draw_opaque(cx, view, world));
+    } else {
+        draw_opaque(cx, view, world);
+    }
+}
+
+/// Draws `view`, which shows, and its subtree without the view's opacity.
+fn draw_opaque(cx: &mut DrawCx<'_>, view: &NshView, world: Mat4) {
+    let state = view.state();
     let matrix = crate::decor::color_matrix(&state);
     // `clipPath`: everything below is drawn inside it, the view's border
     // and children included.
     let clip_path = state.style.clip_path().map(|c| c.resolve(state.frame.size));
+    let smoothing = smoothing(&state);
+    let blur = state
+        .style
+        .effects
+        .as_deref()
+        .and_then(|e| blur_radius(&e.filters))
+        .map(|radius| (radius, state.frame.size));
     drop(state);
     cx.set_transform(world);
-    cx.push_opacity(opacity);
     if let Some(m) = matrix {
         cx.push_color_matrix(m);
     }
     if let Some((rect, radii)) = clip_path {
         cx.push_clip_rounded(rect, radii.to_array().map(|r| r.0));
     }
-    draw_content(cx, view, world);
+    let outer = std::mem::replace(&mut cx.smoothing, smoothing);
+    match blur {
+        Some((radius, bounds)) => cx.layered(Layer::Blur(radius, bounds), |cx| {
+            draw_content(cx, view, world)
+        }),
+        None => draw_content(cx, view, world),
+    }
+    cx.smoothing = outer;
     if clip_path.is_some() {
         cx.pop();
     }
     if matrix.is_some() {
         cx.pop();
     }
-    cx.pop();
 }
 
 /// The transform of a root view drawn at `origin` (window coordinates):
@@ -805,6 +935,14 @@ pub(crate) struct SurfaceElement {
     pub(crate) surface: Rc<Surface>,
     pub(crate) focus: gpui::FocusHandle,
     pub(crate) view: gpui::WeakEntity<crate::app::AppView>,
+}
+
+impl gpui::IntoElement for SurfaceElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
 }
 
 impl Element for SurfaceElement {
@@ -1024,6 +1162,6 @@ mod tests {
             gpui::BorderStyle::Solid,
         );
         assert_eq!(q.background, gpui::hsla(0.0, 0.0, 0.9, 0.0).into());
-        assert_eq!(q.border_color, color);
+        assert_eq!(q.border_color, color.into());
     }
 }

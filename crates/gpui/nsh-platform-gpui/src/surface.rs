@@ -1074,7 +1074,7 @@ pub(crate) fn flush_all(cx: &mut gpui::App) {
         ids
     });
     for id in ids {
-        cx.notify(id);
+        gpui::AppContext::notify(cx, id);
     }
 }
 

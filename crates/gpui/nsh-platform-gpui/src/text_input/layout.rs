@@ -274,8 +274,9 @@ fn shape_paragraph(shaper: &WindowTextSystem, text: &str, style: &Style) -> Para
         background_color: None,
         underline: None,
         strikethrough: None,
+        letter_spacing: None,
     };
-    let line = shaper.layout_line(text, px(style.size), &[run], None);
+    let line = shaper.layout_line(text, px(style.size), &[run]);
     // Character index and UTF-16 offset of every byte that starts one.
     let mut char_of = vec![(0usize, 0u32); text.len() + 1];
     let mut u = 0u32;
@@ -287,8 +288,8 @@ fn shape_paragraph(shaper: &WindowTextSystem, text: &str, style: &Style) -> Para
     let spacing = style.spacing;
     // Glyphs by cluster byte, in logical order.
     let mut by_index: Vec<(usize, f32)> = Vec::new();
-    for run in &line.runs {
-        for g in &run.glyphs {
+    for run in &line.paint_fragments {
+        for g in run.glyphs.iter() {
             let (ci, u) = char_of[g.index.min(text.len())];
             let x = f32::from(g.position.x) + spacing * ci as f32;
             glyphs.push((u, x, run.font_id, g.id, g.is_emoji));

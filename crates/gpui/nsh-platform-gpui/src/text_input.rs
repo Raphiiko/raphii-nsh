@@ -663,6 +663,7 @@ fn font(system: Option<&Arc<TextSystem>>, s: &nsh_core::ResolvedTextStyle) -> Fo
         features: FontFeatures::default(),
         fallbacks: None,
         weight: FontWeight(s.font_weight as f32),
+        width: Default::default(),
         style: if s.italic {
             FontStyle::Italic
         } else {

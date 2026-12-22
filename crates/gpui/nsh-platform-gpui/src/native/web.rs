@@ -460,7 +460,10 @@ mod imp {
             let Some(g) = geometry.filter(Geometry::shows) else {
                 return;
             };
-            let mask = ContentMask { bounds: g.visible };
+            let mask = ContentMask {
+                bounds: g.visible,
+                ..Default::default()
+            };
             window.with_content_mask(Some(mask), |window| {
                 window.insert_hitbox(g.visible, HitboxBehavior::BlockMouse);
             });

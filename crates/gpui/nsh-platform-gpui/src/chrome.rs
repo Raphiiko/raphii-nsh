@@ -1709,7 +1709,7 @@ fn native_items(
                             Some(context),
                             false,
                             None,
-                            cx,
+                            cx.keyboard_mapper().as_ref(),
                         )
                         .unwrap(),
                     );
@@ -1931,11 +1931,15 @@ mod tests {
             let other = cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui::Empty));
             (Surface::new(Default::default()), target, other, app)
         });
-        let target = cx.foreground_executor().block_test(target).unwrap();
-        let other = cx.foreground_executor().block_test(other).unwrap();
-        other
-            .update(cx, |_, window, _| window.activate_window())
+        let target = cx
+            .foreground_executor()
+            .block_test(async { target })
             .unwrap();
+        let other = cx
+            .foreground_executor()
+            .block_test(async { other })
+            .unwrap();
+        other.update(cx, |_, window, _| window.activate()).unwrap();
         cx.run_until_parked();
         command(
             &surface,

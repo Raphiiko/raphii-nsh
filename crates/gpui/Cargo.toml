@@ -54,13 +54,14 @@ ttf-parser = "0.25"
 
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-# GPUI Fast (Zed's GPUI with retained rendering), the renderer; the published
-# crates under GPUI's library names, as GPUI Kit apps use them.
-gpui = { package = "gpui-fast", version = "0.1.23", default-features = false, features = ["font-kit", "wayland", "x11"] }
-gpui_platform = { package = "gpui-fast-platform", version = "0.1.23", default-features = false, features = ["font-kit", "wayland", "x11"] }
+# Raphiiko's gpui-ce fork, the renderer. A host that also depends on it has to
+# name the same revision, or it builds two GPUIs.
+gpui = { package = "gpui-ce", git = "https://github.com/Raphiiko/raphii-gpui-ce", rev = "4e8b6970175400ee5427c804f3eac3aae7d6f129", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { package = "gpui_ce_platform", git = "https://github.com/Raphiiko/raphii-gpui-ce", rev = "4e8b6970175400ee5427c804f3eac3aae7d6f129", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_windows = { package = "gpui_ce_windows", git = "https://github.com/Raphiiko/raphii-gpui-ce", rev = "4e8b6970175400ee5427c804f3eac3aae7d6f129", default-features = false }
 # Tests check the accessibility tree as the platforms' adapters do (the
 # version GPUI's adapters use).
-accesskit_consumer = "0.39"
+accesskit_consumer = "0.38"
 # Script shots on Linux: the redirected window pixmap read from the X server.
 raw-window-handle = "0.6"
 objc2 = "0.6"
@@ -77,7 +78,7 @@ fontdb = "0.23"
 # Line breaking (UAX #14) and bidi of the text engine.
 unicode-linebreak = "0.1.5"
 unicode-bidi = "0.3.18"
-# D-Bus (desktop settings on Linux); the features gpui-fast already enables.
+# D-Bus (desktop settings on Linux); the features gpui-ce already enables.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 # Web views: wry, the version GPUI Kit's `gpui-webview` uses (WebKitGTK 4.1 on
 # GTK 3 on Linux, WKWebView on macOS, WebView2 on Windows).

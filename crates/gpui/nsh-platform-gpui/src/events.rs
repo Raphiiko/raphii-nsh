@@ -22,7 +22,7 @@ use std::rc::Rc;
 use gpui::{
     App, Bounds, CursorStyle, DispatchPhase, FocusHandle, Hitbox, KeyDownEvent, KeyUpEvent,
     MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels,
-    ScrollDelta, ScrollEvent, TouchPhase, Window,
+    ScrollDelta, ScrollWheelEvent, TouchPhase, Window,
 };
 
 use crate::{
@@ -361,7 +361,7 @@ pub(crate) fn install<V: gpui::EntityInputHandler>(
 
     let s = surface.clone();
     let h = hitbox.clone();
-    window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+    window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
         let _in = crate::window::enter(&s, root);
         if phase != DispatchPhase::Bubble || !h.should_handle_scroll(window) {
             return;
@@ -372,13 +372,6 @@ pub(crate) fn install<V: gpui::EntityInputHandler>(
         let (dx, dy, precise) = match e.delta {
             ScrollDelta::Pixels(p) => (-f32::from(p.x), -f32::from(p.y), true),
             ScrollDelta::Lines(l) => (-l.x * LINE, -l.y * LINE, false),
-            // Pages (a wheel set to scroll one screen at a time) are the
-            // viewport's width and height; the surface's size stands for
-            // it, as a page is on the web backend. Steps, like lines.
-            ScrollDelta::Pages(p) => {
-                let (width, height) = s.size();
-                (-p.x * width, -p.y * height, false)
-            }
         };
         let event = WheelEvent {
             x,
@@ -393,9 +386,10 @@ pub(crate) fn install<V: gpui::EntityInputHandler>(
         // `onWheel` keeps GPUI's unit, pages in points; positive toward the
         // end, as `dx`.
         let delta = match e.delta {
-            ScrollDelta::Pixels(_) | ScrollDelta::Pages(_) => nsh_core::WheelDelta::Points(
-                nsh_core::geometry::point(nsh_core::Points(dx), nsh_core::Points(dy)),
-            ),
+            ScrollDelta::Pixels(_) => nsh_core::WheelDelta::Points(nsh_core::geometry::point(
+                nsh_core::Points(dx),
+                nsh_core::Points(dy),
+            )),
             ScrollDelta::Lines(l) => {
                 nsh_core::WheelDelta::Lines(nsh_core::geometry::point(-l.x, -l.y))
             }

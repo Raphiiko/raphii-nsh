@@ -16,6 +16,148 @@ use futures_util::future::{Either, select};
 use gpui::{AppContext as _, HeadlessAppContext, px, size};
 use nsh_platform_gpui::{App, AppOptions, AppView, Bundle, Root};
 
+/// The renderer of VRTI's SteamVR overlay.
+struct Overlay(gpui_windows::OffscreenRenderer);
+
+impl Overlay {
+    fn new() -> Self {
+        Self(gpui_windows::OffscreenRenderer::new(None).unwrap())
+    }
+}
+
+impl gpui::PlatformHeadlessRenderer for Overlay {
+    fn render_scene_to_image(
+        &mut self,
+        scene: &gpui::Scene,
+        size: gpui::Size<gpui::DevicePixels>,
+    ) -> anyhow::Result<image::RgbaImage> {
+        self.0.resize(size)?;
+        self.0.render_to_image(scene)
+    }
+
+    fn render_scene(
+        &mut self,
+        scene: &gpui::Scene,
+        size: gpui::Size<gpui::DevicePixels>,
+    ) -> anyhow::Result<()> {
+        self.0.resize(size)?;
+        self.0.draw(scene)
+    }
+
+    fn sprite_atlas(&self) -> Arc<dyn gpui::PlatformAtlas> {
+        self.0.sprite_atlas()
+    }
+}
+
+const FROSTED: &str = r##"
+import { mount, Text, View } from "nsh";
+const card = { position: "absolute", width: 230, height: 110, borderRadius: 36, padding: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.5)", backgroundColor: "rgba(255,255,255,0.18)" };
+function App() {
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ position: "absolute", left: 20, top: 20, right: 20, bottom: 20, borderRadius: 48, borderCurve: "continuous", overflow: "hidden", backgroundColor: "#10131f" }}>
+        {Array.from({ length: 24 }, (_, i) => (
+          <View style={{ position: "absolute", left: i * 26, top: 0, width: 13, height: 360, backgroundColor: ["#ff3b6b", "#ffb300", "#19c37d", "#3b82f6"][i % 4] }} />
+        ))}
+        <View style={{ ...card, left: 30, top: 30, borderCurve: "continuous", backdropFilter: "blur(14px)" }}>
+          <Text style={{ color: "#ffffff", fontSize: 20, fontWeight: "bold" }}>Backdrop blur</Text>
+          <Text style={{ color: "#ffffff", fontSize: 13, marginTop: 6 }}>TSX, NSH layout, gpui-ce drawing. This line wraps on its own.</Text>
+        </View>
+        <View style={{ ...card, left: 290, top: 30 }}>
+          <Text style={{ color: "#ffffff", fontSize: 20, fontWeight: "bold" }}>No blur</Text>
+        </View>
+        <View style={{ ...card, left: 30, top: 170, backgroundColor: "#10131f", filter: "blur(4px)" }}>
+          <Text style={{ color: "#ffffff", fontSize: 20, fontWeight: "bold" }}>Element blur</Text>
+        </View>
+        <View style={{ ...card, left: 290, top: 170, backgroundColor: "#10131f", opacity: 0.6, backdropFilter: "blur(14px)", borderCurve: "continuous" }}>
+          <Text style={{ color: "#ffffff", fontSize: 20, fontWeight: "bold" }}>Sharp text</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+mount(App);
+"##;
+
+/// Contrast between neighbouring stripes along a row of pixels.
+fn stripes(shot: &image::RgbaImage, scale: f32, x: std::ops::Range<u32>, y: u32) -> u32 {
+    let at = |x: u32| {
+        shot.get_pixel((x as f32 * scale) as u32, (y as f32 * scale) as u32)
+            .0
+    };
+    x.clone()
+        .zip(x.skip(13))
+        .map(|(a, b)| {
+            let (a, b) = (at(a), at(b));
+            (0..3).map(|i| u32::from(a[i].abs_diff(b[i]))).sum::<u32>()
+        })
+        .max()
+        .unwrap()
+}
+
+/// A red card faded to half, a green one over all of it but a corner.
+const FADED_APP: &str = r##"
+import { mount, View } from "nsh";
+function App() {
+  return (
+    <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
+      <View style={{ position: "absolute", left: 20, top: 20, width: 100, height: 100, backgroundColor: "#ff0000", opacity: 0.5 }}>
+        <View style={{ position: "absolute", left: 20, top: 20, width: 100, height: 100, backgroundColor: "#00ff00" }} />
+      </View>
+    </View>
+  );
+}
+mount(App);
+"##;
+
+const FADED: &[((f32, f32), [u8; 3], &str)] = &[
+    ((30.0, 30.0), [255, 127, 127], "the faded card"),
+    (
+        (80.0, 80.0),
+        [127, 255, 127],
+        "the child, no red through it",
+    ),
+    (
+        (130.0, 130.0),
+        [127, 255, 127],
+        "the child outside the card",
+    ),
+];
+
+fn frosted(cx: &mut HeadlessAppContext, output: Option<&Path>) {
+    let window = open_sized(cx, FROSTED, 590.0, 350.0);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        draw(cx, window);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let shot = cx.capture_screenshot(window.into()).unwrap();
+    let scale = shot.width() as f32 / 590.0;
+    if let Some(output) = output {
+        shot.save(output.join("frosted.png")).unwrap();
+    }
+    let (blurred, plain) = (
+        stripes(&shot, scale, 80..240, 60),
+        stripes(&shot, scale, 340..500, 60),
+    );
+    println!(
+        "render: stripe contrast behind blur {blurred}, without {plain}; corner alpha {}",
+        shot.get_pixel(2, 2).0[3]
+    );
+    assert!(blurred * 3 < plain, "the backdrop is not blurred");
+    let (faded, plain) = (
+        stripes(&shot, scale, 340..500, 260),
+        stripes(&shot, scale, 340..500, 325),
+    );
+    println!("render: stripe contrast behind a faded card's blur {faded}, below it {plain}");
+    assert!(faded * 3 < plain, "a faded card's backdrop is not blurred");
+    assert_eq!(
+        shot.get_pixel(2, 2).0[3],
+        0,
+        "the overlay's background is not transparent"
+    );
+}
+
 /// A PNG of `w` × `h` pixels, its left half red and its right half green,
 /// as a data URI.
 fn halves(w: u32, h: u32) -> String {
@@ -553,24 +695,22 @@ fn main() {
         eprintln!("no JS engine here: skipped");
         return;
     }
-    let probe = gpui_platform::current_headless_renderer();
-    if !matches!(probe, Ok(Some(_))) {
-        eprintln!("no headless renderer here: skipped");
-        return;
-    }
-    drop(probe);
     // Not a headless platform's text system: on Windows it shapes no text.
-    let text = gpui_platform::current_text_system();
-    let mut cx = HeadlessAppContext::with_platform(
-        text,
-        std::sync::Arc::new(()),
-        gpui_platform::current_headless_renderer,
-    );
+    let text = gpui_platform::current_platform(false).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text, std::sync::Arc::new(()), || {
+        Some(Box::new(Overlay::new()))
+    });
     // The engine and the image decoders run on threads of their own.
     cx.allow_parking();
     let output = std::env::var_os("NSH_RENDER_OUTPUT_DIR").map(PathBuf::from);
     if let Some(output) = &output {
         std::fs::create_dir_all(output).unwrap();
+    }
+    frosted(&mut cx, output.as_deref());
+    shows(&mut cx, FADED_APP, FADED, "faded", output.as_deref());
+    println!("render: a view fades with its children as one: ok");
+    if std::env::var_os("ONLY_BLUR").is_some() {
+        return;
     }
     if cfg!(feature = "svg") {
         shows(
@@ -719,12 +859,22 @@ fn embedding_screenshots(cx: &mut HeadlessAppContext, output: &Path) {
 
 /// Opens a 240 × 180 window running `code`.
 fn open(cx: &mut HeadlessAppContext, code: &str) -> gpui::WindowHandle<AppView> {
+    open_sized(cx, code, 240.0, 180.0)
+}
+
+fn open_sized(
+    cx: &mut HeadlessAppContext,
+    code: &str,
+    w: f32,
+    h: f32,
+) -> gpui::WindowHandle<AppView> {
     let options = AppOptions {
         inline_root: true,
+        transparent: code == FROSTED,
         ..render_options()
     };
     let window = cx
-        .open_window(size(px(240.0), px(180.0)), |window, cx| {
+        .open_window(size(px(w), px(h)), |window, cx| {
             cx.new(|cx| AppView::new(options, window, cx))
         })
         .unwrap();

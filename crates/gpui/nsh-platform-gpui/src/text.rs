@@ -44,8 +44,8 @@ use std::{
 };
 
 use gpui::{
-    Font, FontFeatureTag, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, LineLayout,
-    SharedString, TextRun, TextSystem, WindowTextSystem, px,
+    Font, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, LineLayout, SharedString, TextRun,
+    TextSystem, WindowTextSystem, px,
 };
 use nsh_core::{
     ATTACHMENT_CHAR, Affinity, AttributedText, Bounds, Color, DecorationStyle, EllipsizeMode,
@@ -559,17 +559,23 @@ impl GpuiTextEngine {
         let mut features = style
             .font_feature_settings
             .effective(style.font_variant)
-            .filter_map(|(tag, value)| Some((FontFeatureTag::new(tag)?, value)))
+            .filter_map(|(tag, value)| {
+                let tag = std::str::from_utf8(&tag).ok()?;
+                tag.bytes()
+                    .all(|b| b.is_ascii_alphanumeric())
+                    .then(|| (tag.to_string(), value))
+            })
             .peekable();
         let font = Font {
             family,
             features: if features.peek().is_none() {
                 FontFeatures::default()
             } else {
-                FontFeatures::new(features)
+                FontFeatures(Arc::new(features.collect()))
             },
             fallbacks,
             weight: FontWeight(f32::from(style.font_weight)),
+            width: Default::default(),
             style: if style.italic {
                 FontStyle::Italic
             } else {
@@ -608,7 +614,7 @@ impl GpuiTextEngine {
         }
         self.shaper
             .borrow()
-            .layout_line(text, px(size.max(0.1)), runs, None)
+            .layout_line(text, px(size.max(0.1)), runs)
     }
 
     /// The glyphs and advance of symbol `c` in a text font (the first of
@@ -637,10 +643,11 @@ impl GpuiTextEngine {
                     background_color: None,
                     underline: None,
                     strikethrough: None,
+                    letter_spacing: None,
                 }],
             );
             let glyphs: Vec<PGlyph> = layout
-                .runs
+                .paint_fragments
                 .iter()
                 .flat_map(|r| {
                     r.glyphs.iter().map(|g| PGlyph {
@@ -675,10 +682,11 @@ impl GpuiTextEngine {
                 background_color: None,
                 underline: None,
                 strikethrough: None,
+                letter_spacing: None,
             }],
         );
         let glyphs = layout
-            .runs
+            .paint_fragments
             .iter()
             .flat_map(|r| {
                 r.glyphs.iter().map(|g| PGlyph {
@@ -1227,13 +1235,14 @@ impl Builder<'_> {
                 background_color: None,
                 underline: None,
                 strikethrough: None,
+                letter_spacing: None,
             })
             .collect();
         let layout = self.engine.shape(text, size, &runs);
         // Glyphs in visual order, grouped by cluster: a group reaches to
         // the next one's left edge (or the line's end).
         let mut flat: Vec<(f32, f32, FontId, GlyphId, bool, usize)> = layout
-            .runs
+            .paint_fragments
             .iter()
             .flat_map(|r| {
                 r.glyphs.iter().map(|g| {
@@ -2649,7 +2658,7 @@ pub(crate) fn draw_shadow(cx: &mut DrawCx<'_>, state: &ViewState) {
     if offsets.len() > 1 {
         // Where all copies overlap the shadow has its own alpha, and it
         // fades out to the radius, as a blur's falloff.
-        color.a = 1.0 - (1.0 - color.a.min(0.999)).powf(1.0 / offsets.len() as f32);
+        color.alpha = 1.0 - (1.0 - color.alpha.min(0.999)).powf(1.0 / offsets.len() as f32);
     }
     let mut glyphs = Vec::with_capacity(layout.glyphs.len() * offsets.len());
     for &(dx, dy) in &offsets {
@@ -4600,10 +4609,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             engine.font(&featured).features.tag_value_list(),
-            &[
-                (FontFeatureTag::expect_valid(*b"ss01"), 3),
-                (FontFeatureTag::expect_valid(*b"tnum"), 0)
-            ]
+            &[("ss01".to_string(), 3), ("tnum".to_string(), 0)]
         );
         assert!(engine.font(&style).features.tag_value_list().is_empty());
         // Pacifico is tall: its lines are more than 1.5 ems.
